@@ -1,14 +1,39 @@
 # LinuxRelease
 
-BatCave and Speakerdesk use one set of checks for Linux packages. Each application builds and tests its own release. This repository validates the handoff and keeps publishing credentials out of the build.
+Build and review Linux packages for [BatCave](https://github.com/TheGreenCedar/BatCave) and [Speakerdesk](https://github.com/TheGreenCedar/Speakerdesk) from one place. Each app owns its recipes, version and product tests. LinuxRelease checks the exact files and handles signing and delivery after separate owner approval.
 
-| Producer | Supported inputs |
-| --- | --- |
-| [BatCave](https://github.com/TheGreenCedar/BatCave) | Fedora 45 source and binary RPMs, Debian 12 and 13 and Ubuntu 24.04 and 26.04 DEBs |
-| [Speakerdesk](https://github.com/TheGreenCedar/Speakerdesk) | Fedora 45 source and binary RPMs |
+## Prepare a candidate
 
-The [producer action](action.yml) accepts a directory containing one target's exact files. It checks package headers, version, architecture and repository identity, then stores the files and a hash manifest in a GitHub Actions artifact for 30 days. The [registry](policy/apps.json) limits the allowed repositories, workflows and targets. Pin the action to a full reviewed commit.
+From a current checkout of this repository, use Python 3.11+ and the owner's authenticated GitHub CLI. Pick one app.
 
-An artifact is a candidate. A release requires separate approval for each application and destination. The producer receives no signing or publishing credentials.
+```sh
+python3 -m scripts.candidate batcave --build
+python3 -m scripts.candidate speakerdesk --build
+```
 
-Run the offline tests with `python3 -m unittest discover -s tests -v`.
+The command starts that app's package workflow on `main`, waits for the [shared review](https://github.com/TheGreenCedar/LinuxRelease/actions/workflows/review.yml) and saves a local record in [policy/candidates](policy/candidates). It prints the GitHub run links and the record hash. It never grants approval, commits a change or publishes an app.
+
+Use `--run PRODUCER_RUN_ID` instead of `--build` to reuse an existing package build. Use `--review REVIEW_RUN_ID` to resume a shared review. A different build needs a new packaging revision once a version is registered.
+
+| App | Packages checked | Distribution options |
+| --- | --- | --- |
+| [BatCave](https://github.com/TheGreenCedar/BatCave/actions/workflows/linux-distribution.yml) | Fedora 45 source and binary RPMs, Debian 12 and 13 and Ubuntu 24.04 and 26.04 DEBs | Shared Fedora COPR, [existing signed APT repositories](https://thegreencedar.github.io/BatCave/), optional Linux-only downloads |
+| [Speakerdesk](https://github.com/TheGreenCedar/Speakerdesk/actions/workflows/linux-build.yml) | Fedora 45 source and binary RPMs | Shared Fedora COPR, optional Linux-only downloads |
+
+## What the review proves
+
+The pinned [handoff action](action.yml) checks package headers, versions and architecture. It stores only the selected native packages and their receipt in each `linuxrelease-*` artifact for 30 days. The [registry](policy/apps.json) defines each producer, workflow and target. The central review checks the successful owner run, exact source, run attempt, artifact IDs, archive digests, package names, sizes and SHA-256 hashes.
+
+Fedora review checks the source RPM offline. COPR builds and signs a separate binary after approval. BatCave review also rehearses APT signing with a disposable key. The candidate command tests all four live APT sources and upgrades real installed copies to any newer candidate in disposable containers.
+
+The records keep `public_ready` false. Desktop testing, redistribution review and publication decisions remain separate. Existing Apple, portable Linux and in-app update channels keep their own delivery paths.
+
+## Release operations
+
+[Setup and release guide](setup/README.md) covers the one Fedora credential, the existing BatCave signing key, destination approvals, retries and verification. [Approval policy](policy/approvals.json) starts empty. No producer receives a signing key or COPR credentials.
+
+Run the offline tests on Linux with Python 3.11+ and GnuPG.
+
+```sh
+python3 -m unittest discover -s tests -v
+```
