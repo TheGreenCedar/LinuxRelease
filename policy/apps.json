@@ -1,0 +1,26 @@
+{
+  "batcave": {
+    "repository": "TheGreenCedar/BatCave",
+    "repository_id": 1196390305,
+    "workflow": ".github/workflows/linux-distribution.yml",
+    "package": "batcave-monitor",
+    "app_id": "dev.batcave.monitor",
+    "targets": [
+      "fedora",
+      "bookworm",
+      "trixie",
+      "noble",
+      "resolute"
+    ]
+  },
+  "speakerdesk": {
+    "repository": "TheGreenCedar/Speakerdesk",
+    "repository_id": 1406057260,
+    "workflow": ".github/workflows/linux-build.yml",
+    "package": "speakerdesk",
+    "app_id": "com.speakerdesk.Speakerdesk",
+    "targets": [
+      "fedora"
+    ]
+  }
+}

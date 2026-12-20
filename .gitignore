@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+out/
+.env*
+*.rpm
+*.deb
+*.zip
+*.key
+*.asc
+*.pem
+copr.conf
