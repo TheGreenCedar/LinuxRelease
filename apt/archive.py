@@ -316,9 +316,8 @@ def sign(unsigned, output, targets, home):
         validate(root, targets, signed=True)
 
 
-def merge(signed, previous, output, targets):
-    """Verify both snapshots before allowing pool retention or replacing current indexes."""
-    validate(signed, targets, signed=True)
+def current(previous, targets):
+    """Validate the current archive and refuse any downgrade or replacement."""
     files(previous)
     prior = []
     for target, expected in targets:
@@ -329,6 +328,13 @@ def merge(signed, previous, output, targets):
         prior.append((old, index["SHA256"]))
     require(len({t.version for t, _ in prior}) == 1, "Existing suites disagree on version")
     validate(previous, prior, signed=True, historical=True)
+    return prior[0][0].version == targets[0][0].version
+
+
+def merge(signed, previous, output, targets):
+    """Verify both snapshots before allowing pool retention or replacing current indexes."""
+    validate(signed, targets, signed=True)
+    current(previous, targets)
     with stage(output) as root:
         shutil.copytree(signed, root, dirs_exist_ok=True)
         for target, _ in targets:
