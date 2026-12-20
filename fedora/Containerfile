@@ -1,0 +1,5 @@
+FROM registry.fedoraproject.org/fedora:45@sha256:fb43adac0dba253d719715aa2fe34f7067c2cc90e6d259066f48a50849f28d6f
+RUN dnf5 -y install python3-copr python3-rpm gnupg2 rpm appstream desktop-file-utils dnf5 dnf5-plugins && \
+    python3 -c "from copr.v3 import Client, CoprNoResultException; import rpm" && \
+    dnf5 copr --help >/dev/null && command -v rpmkeys && command -v appstreamcli
+WORKDIR /toolkit

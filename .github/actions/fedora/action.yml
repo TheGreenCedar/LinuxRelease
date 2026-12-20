@@ -1,0 +1,17 @@
+name: Prepare Fedora checks
+description: Load the registered source and build the clean Fedora 45 verifier
+runs:
+  using: composite
+  steps:
+    - name: Load and verify the registered source
+      if: env.ACTION != 'key' && env.ACTION != 'setup'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends apt-utils appstream rpm
+        python3 -m scripts.intake --app "$APP" --version "$VERSION" --out out
+    - name: Build a disposable Fedora environment
+      shell: bash
+      run: docker build --tag linuxrelease-fedora:45 - < fedora/Containerfile

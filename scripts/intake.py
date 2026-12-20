@@ -48,6 +48,13 @@ def identity(record):
     return hashlib.sha256(body).hexdigest()
 
 
+def require_current(revision):
+    latest = subprocess.check_output(["gh", "api", "repos/TheGreenCedar/LinuxRelease/git/ref/heads/main",
+                                      "--jq", ".object.sha"], text=True).strip()
+    require(re.fullmatch("[a-f0-9]{40}", revision) and latest == revision,
+            "LinuxRelease has moved, review its current approvals and pin")
+
+
 def authorize(record, destination, grants=None):
     """An owner-approved registration for exactly one app, version and destination."""
     if grants is None:
@@ -64,7 +71,8 @@ def authorize(record, destination, grants=None):
     require(destination != "apt" or "bookworm" in APPS[record["app"]]["targets"], "APT is not enabled")
     if destination == "copr-promote":
         require(type(grant.get("build_id")) is int and grant["build_id"] > 0 and
-                re.fullmatch(HEX, grant.get("rpm_sha256", "")), "missing approved COPR build or binary")
+                re.fullmatch(HEX, grant.get("inspection_sha256", "")),
+                "missing approved COPR build or signed inspection")
     return grant
 
 

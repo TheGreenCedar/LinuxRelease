@@ -48,6 +48,12 @@ jobs:
           if [[ -n $VERSION ]]; then args+=(--version "$VERSION"); fi
           python3 -m scripts.intake --app "$APP" "${args[@]}" --out out
           echo "version=$(jq -r .version out/candidate.json)" >> "$GITHUB_OUTPUT"
+      - name: Validate the source RPM for Fedora without a COPR account
+        env:
+          APP: ${{ inputs.app }}
+        run: |
+          docker build --tag linuxrelease-fedora:45 - < fedora/Containerfile
+          python3 -m scripts.fedora_job dry-run
       - name: Rehearse APT signing with a disposable key
         if: inputs.app == 'batcave'
         env:
@@ -77,6 +83,7 @@ jobs:
           path: |
             out/candidate.json
             out/SHA256SUMS.txt
+            out/receipts/dry-run.json
           if-no-files-found: error
           retention-days: 30
 

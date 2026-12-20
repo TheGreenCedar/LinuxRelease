@@ -1,0 +1,106 @@
+name: Fedora COPR
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Only setup, submit and promote can write to the shared project
+        type: choice
+        options: [dry-run, setup, key, submit, inspect, promote, verify]
+        default: dry-run
+        required: true
+      app:
+        description: Producer (ignored by setup and key)
+        type: choice
+        options: [batcave, speakerdesk]
+        required: true
+      version:
+        description: Registered version and revision (ignored by setup and key)
+        type: string
+      build_id:
+        description: COPR build ID for inspect, promote or verify
+        type: string
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: thegreencedar-linux-copr
+  cancel-in-progress: false
+env:
+  ACTION: ${{ inputs.action }}
+  APP: ${{ inputs.app }}
+  VERSION: ${{ inputs.version }}
+  BUILD_ID: ${{ inputs.build_id }}
+jobs:
+  review:
+    if: github.repository == 'TheGreenCedar/LinuxRelease' && github.repository_id == '1504460513' && github.ref == 'refs/heads/main' && github.actor_id == '14635636' && github.triggering_actor == 'TheGreenCedar'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 155
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/fedora
+      - name: Check the registered source or inspect the signed build without credentials
+        if: inputs.action != 'setup'
+        run: |
+          case "$ACTION" in
+            submit) mode=dry-run ;;
+            promote) mode=inspect ;;
+            dry-run|key|inspect|verify) mode="$ACTION" ;;
+            *) exit 1 ;;
+          esac
+          python3 -m scripts.fedora_job "$mode"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.action != 'setup'
+        with:
+          name: fedora-check
+          path: out/receipts/*.json
+          retention-days: 30
+          if-no-files-found: error
+
+  change:
+    needs: review
+    if: inputs.action == 'submit' || inputs.action == 'promote' || inputs.action == 'setup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: copr
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/fedora
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.action == 'promote'
+        with:
+          name: fedora-check
+          path: out/receipts
+      - name: Confirm current approvals and perform one project operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: python3 -m scripts.fedora_job "$ACTION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fedora-change
+          path: out/receipts/*.json
+          retention-days: 30
+          if-no-files-found: error
+
+  verify:
+    needs: change
+    if: inputs.action == 'promote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/fedora
+      - name: Install from the public repository in a fresh Fedora environment
+        run: python3 -m scripts.fedora_job verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fedora-public
+          path: out/receipts/*.json
+          retention-days: 30
+          if-no-files-found: error

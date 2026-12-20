@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from .intake import APPS, OWNER, ROOT, api, authorize, checksums, registered, require
+from .intake import APPS, OWNER, ROOT, api, authorize, checksums, registered, require, require_current
 
 sys.path.insert(0, str(ROOT / "apt"))
 import archive
@@ -90,9 +90,7 @@ def main():
     revision = os.environ["TOOLKIT"]
     require(re.fullmatch("[0-9a-f]{40}", revision) and subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True).strip() == revision, "unexpected toolkit version")
-    latest = subprocess.check_output(["gh", "api", "repos/TheGreenCedar/LinuxRelease/git/ref/heads/main",
-                                      "--jq", ".object.sha"], text=True).strip()
-    require(latest == revision, "LinuxRelease has moved, review its current approvals and pin")
+    require_current(revision)
     if a.action == "plan":
         matches = archive.current(Path("site/apt"), targets)
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
