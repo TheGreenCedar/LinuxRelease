@@ -7,7 +7,14 @@ case "$image" in
   *) exit 2 ;;
 esac
 root=$(cd "$(dirname "$0")/.." && pwd)
-docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -e VERSION="$version" \
+upgrade=()
+if [[ $# == 5 ]]; then
+  [[ -f $4 && $5 =~ ^[0-9a-f]{64}$ ]]
+  upgrade=(-v "$(realpath "$4"):/candidate.deb:ro" -e "CANDIDATE_SHA=$5")
+else
+  [[ $# == 3 ]]
+fi
+docker run --rm -i "${upgrade[@]}" -e DEBIAN_FRONTEND=noninteractive -e VERSION="$version" \
   -v "$root/apt:/lr/apt:ro" -v "$root/policy:/lr/policy:ro" -v "$sums:/checksums:ro" \
   "$image" bash -euo pipefail <<'CHECK'
 apt-get update -qq

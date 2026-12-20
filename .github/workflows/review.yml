@@ -25,8 +25,6 @@ jobs:
     if: github.repository == 'TheGreenCedar/LinuxRelease' && github.repository_id == '1504460513' && github.ref == 'refs/heads/main' && github.actor_id == '14635636' && github.triggering_actor == 'TheGreenCedar'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      version: ${{ steps.review.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,43 +67,15 @@ jobs:
           ref: gh-pages
           path: current
           persist-credentials: false
-      - name: Verify archive and installed trust anchors
+      - name: Verify signed live installs and upgrade to any newer candidate
         if: inputs.live_apt && inputs.app == 'batcave'
-        env:
-          VERSION: ${{ steps.review.outputs.version }}
-        run: |
-          test -d current/apt
-          python3 apt/archive.py verify --app batcave --version "$VERSION" \
-            --checksums out/SHA256SUMS.txt --input current/apt
+        run: python3 -m scripts.apt_review
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review
           path: |
             out/candidate.json
             out/SHA256SUMS.txt
-            out/receipts/dry-run.json
+            out/receipts/*.json
           if-no-files-found: error
           retention-days: 30
-
-  public:
-    needs: review
-    if: inputs.live_apt && inputs.app == 'batcave'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['debian:bookworm', 'debian:trixie', 'ubuntu:noble', 'ubuntu:resolute']
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: review
-          path: receipt
-      - name: Check install, upgrade and removal from the live source
-        env:
-          VERSION: ${{ needs.review.outputs.version }}
-          IMAGE: ${{ matrix.image }}
-        run: bash apt/check-public.sh "$IMAGE" "$VERSION" receipt/SHA256SUMS.txt

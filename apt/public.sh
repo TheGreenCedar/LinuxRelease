@@ -23,7 +23,8 @@ echo "$deb_sha  ${debs[0]}" | sha256sum -c -
 grep -Fxq "SHA256: $deb_sha" <(apt-cache show "$name=$version")
 
 check_install() {
-  [[ $(dpkg-query -W -f='${Status} ${Version} ${Architecture}' "$name") == "install ok installed $version amd64" ]]
+  local expected=${1:-$version}
+  [[ $(dpkg-query -W -f='${Status} ${Version} ${Architecture}' "$name") == "install ok installed $expected amd64" ]]
   [[ -x /usr/bin/$name && -s /usr/share/applications/$component.desktop ]]
 }
 purge() {
@@ -32,6 +33,16 @@ purge() {
 }
 apt-get -y install "$name=$version"
 check_install
+if [[ -n ${CANDIDATE_SHA:-} ]]; then
+  # Upgrade the real public install without changing the public repository.
+  echo "$CANDIDATE_SHA  /candidate.deb" | sha256sum -c -
+  [[ $(dpkg-deb -f /candidate.deb Package) == "$name" ]]
+  next=$(dpkg-deb -f /candidate.deb Version)
+  dpkg --compare-versions "$version" lt "$next"
+  apt-get -y install --only-upgrade /candidate.deb
+  check_install "$next"
+  echo "Verified package upgrade from $version to $next"
+fi
 purge
 
 # Simulate an older installed version using an empty package. Exercise a real APT
