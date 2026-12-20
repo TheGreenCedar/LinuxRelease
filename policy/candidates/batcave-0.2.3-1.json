@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "app": "batcave",
+  "version": "0.2.3-1",
+  "repository": "TheGreenCedar/BatCave",
+  "source": "3483247b29fe3395de0609c357df00e8023a66d7",
+  "run": 50557257223,
+  "attempt": 1,
+  "branch": "codex/linux-distribution-ci",
+  "event": "push",
+  "release": {
+    "id": 490058897,
+    "tag": "linux-0.2.3-1"
+  },
+  "files": {
+    "batcave-monitor-0.2.3-1.fc45.src.rpm": {
+      "bytes": 199376216,
+      "sha256": "b9c1fc8436d6cdd234b21b20fb8c167582fc47ad26344c3f99efc415657ff8e0"
+    },
+    "batcave-monitor-0.2.3-1.fc45.x86_64.rpm": {
+      "bytes": 4737023,
+      "sha256": "99d74572d8a7bdee147555b39f22878bdc4f63a9cca630509703c9fe9a0f0566"
+    },
+    "batcave-monitor_0.2.3-1.bookworm_amd64.deb": {
+      "bytes": 5022552,
+      "sha256": "2e1cdc92b7f6526752bc1b0b8e7e55150e32f3ba7641569c222ccad6e7c67496"
+    },
+    "batcave-monitor_0.2.3-1.noble_amd64.deb": {
+      "bytes": 5501082,
+      "sha256": "1aa56bc367021f849c36a45e8773164404eb11890f47dd02d746b689e8858399"
+    },
+    "batcave-monitor_0.2.3-1.resolute_amd64.deb": {
+      "bytes": 5489634,
+      "sha256": "b474e007d940e38de1fbd8ef5cf8e2f09db5a10c760341265892ff7ef1e9e993"
+    },
+    "batcave-monitor_0.2.3-1.trixie_amd64.deb": {
+      "bytes": 5021756,
+      "sha256": "a1872b05b4a07da7bd39789c43cf591e838327235cefac3b2107d7939d39168b"
+    }
+  },
+  "public_ready": false
+}

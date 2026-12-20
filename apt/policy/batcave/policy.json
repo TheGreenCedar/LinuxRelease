@@ -1,0 +1,12 @@
+{
+  "label": "BatCave",
+  "distribution_field": "X-BatCave-Distribution",
+  "url": "https://thegreencedar.github.io/BatCave/apt",
+  "fingerprint": "CFEEE3ED5BA35D3791CBCA358DFD4B3B4FBF438B",
+  "targets": [
+    "debian/bookworm",
+    "debian/trixie",
+    "ubuntu/noble",
+    "ubuntu/resolute"
+  ]
+}

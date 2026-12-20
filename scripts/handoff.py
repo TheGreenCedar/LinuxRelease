@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = json.loads((ROOT / "policy/apps.json").read_text())
@@ -66,12 +67,12 @@ def check_package(app, version, target, path):
         expected = f"{package}|0|{version.replace('-', '|')}.fc45|x86_64|{kind}"
         require(value == expected, "RPM header does not match the registered package, architecture or source")
     else:
-        distribution = "debian" if target in {"bookworm", "trixie"} else "ubuntu"
-        fields = {"Package": package, "Version": version + "~" + target, "Architecture": "amd64",
-                  "X-BatCave-Distribution": distribution + "/" + target}
-        for field, expected in fields.items():
-            value = subprocess.check_output(["dpkg-deb", "--field", path.resolve(), field], text=True)
-            require(value.strip() == expected, f"unexpected DEB {field}")
+        sys.path.insert(0, str(ROOT / "apt"))
+        import archive
+
+        policy = archive.policy(app)
+        suite = next(t for t in policy.targets if t.endswith("/" + target))
+        archive.check_package(path, archive.Target(policy, suite, version))
 
 
 def inventory(app, version, target, directory):
