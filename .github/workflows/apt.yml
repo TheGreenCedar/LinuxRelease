@@ -26,59 +26,11 @@ env:
 
 jobs:
   prepare:
-    if: >-
-      github.repository_id == '1196390305' && github.repository == 'TheGreenCedar/BatCave' &&
-      github.actor_id == '14635636' && github.triggering_actor == 'TheGreenCedar'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      sign: ${{ steps.plan.outputs.sign }}
-    steps:
-      - name: Check out the pinned LinuxRelease implementation
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: TheGreenCedar/LinuxRelease
-          ref: ${{ inputs.toolkit }}
-          persist-credentials: false
-      - name: Install package inspection tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends apt-utils appstream rpm
-      - name: Fetch the current site without saving a credential
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: gh-pages
-          path: site
-          persist-credentials: false
-      - name: Check candidate and previous archive
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH: ${{ inputs.publish }}
-        run: |
-          if [[ $PUBLISH == true ]]; then
-            python3 -m scripts.apt_workflow plan --version "$VERSION"
-          else
-            python3 -m scripts.apt_workflow rehearse --version "$VERSION"
-          fi
-          python3 -m scripts.intake --app batcave --version "$VERSION" --apt-only --out out
-      - name: Rehearse without production credentials
-        if: ${{ ! inputs.publish }}
-        run: |
-          python3 apt/archive.py rehearse --app batcave --version "$VERSION" \
-            --checksums SHA256SUMS.txt --packages out/packages
-      - name: Prepare the four indexes before signing
-        if: steps.plan.outputs.sign == 'true'
-        run: |
-          python3 apt/archive.py prepare --app batcave --version "$VERSION" \
-            --checksums SHA256SUMS.txt --packages out/packages --output unsigned
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.plan.outputs.sign == 'true'
-        with:
-          name: unsigned-apt
-          path: unsigned/
-          retention-days: 2
-          if-no-files-found: error
+    uses: ./.github/workflows/apt-prepare.yml
+    with:
+      version: ${{ inputs.version }}
+      toolkit: ${{ inputs.toolkit }}
+      publish: ${{ inputs.publish }}
 
   sign:
     needs: prepare
