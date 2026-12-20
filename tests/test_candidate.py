@@ -12,7 +12,7 @@ class Registration(unittest.TestCase):
     def test_dispatch_takes_only_the_exact_response_url(self):
         repo = "TheGreenCedar/BatCave"
         url = f"https://github.com/{repo}/actions/runs/42"
-        with patch.object(candidate, "gh", return_value=url):
+        with patch.object(candidate, "gh", return_value=url), patch("builtins.print"):
             self.assertEqual(candidate.start(repo, "linux-distribution.yml"), 42)
         for bad in ("", "42", url + "/jobs", url.replace("BatCave", "Speakerdesk")):
             with patch.object(candidate, "gh", return_value=bad), self.assertRaises(ValueError):
