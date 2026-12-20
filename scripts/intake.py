@@ -65,7 +65,7 @@ def authorize(record, destination, grants=None):
     grant = matches[0]
     require(record["branch"] == "main" or "release" in record, "test branch cannot be published")
     require(grant.get("record_sha256") == identity(record) and
-            re.fullmatch(r"https://github\.com/TheGreenCedar/[A-Za-z0-9./#_-]+", grant.get("qa", "")),
+            grant.get("qa") == f"https://github.com/{record['repository']}/actions/runs/{record['run']}",
             "approval must bind the reviewed record and QA evidence")
     require(destination in {"github", "copr-submit", "copr-promote", "apt"}, "unsupported destination")
     require(destination != "apt" or "bookworm" in APPS[record["app"]]["targets"], "APT is not enabled")

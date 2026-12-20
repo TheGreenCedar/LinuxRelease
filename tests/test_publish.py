@@ -44,3 +44,16 @@ class AptWorkflowTests(unittest.TestCase):
              patch.object(apt,"commit") as commit, self.assertRaises(ValueError):
             apt.publish(Path("site"),Path("signed"),apt.package_set(self.record))
         commit.assert_not_called()
+
+    def test_signing_tag_must_point_to_the_registered_source_and_grant(self):
+        tag = dict(self.env, GITHUB_SHA=self.record["source"])
+        with patch.object(apt, "authorize", return_value={"qa": "approved"}):
+            receipt = apt.allow(self.record, "plan", tag)
+            self.assertRegex(receipt, "[0-9a-f]{64}")
+            apt.allow(self.record, "publish", dict(tag, BINDING=receipt))
+            for changed in (dict(tag, GITHUB_SHA="1"*40, BINDING=receipt),
+                            dict(tag, BINDING="2"*64), tag):
+                with self.assertRaises(ValueError):
+                    apt.allow(self.record, "publish", changed)
+        with patch.object(apt, "authorize", return_value={"qa": "replaced"}), self.assertRaises(ValueError):
+            apt.allow(self.record, "publish", dict(tag, BINDING=receipt))

@@ -72,6 +72,10 @@ class CoprRelease(unittest.TestCase):
             builds.get_list.side_effect = [[self.build | dict(source_package=dict(name="other", version="1-1"))], []]
             with self.assertRaises(r.Stop):
                 r.execute(self.args, tmp)
+            builds.get_list.side_effect = [[self.build], []]
+            staged = {f"speakerdesk-0.8.3-4.fc45.{arch}.rpm":"hash" for arch in ("src","x86_64")}
+            repo.side_effect = [({}, False), (staged, False)]
+            self.assertEqual(r.execute(self.args, tmp)["status"], "resumed")
             for public, staged in [({"old": "hash"}, {"old": "hash"}), ({}, {"other": "new"})]:
                 builds.get_list.side_effect = [[]]
                 repo.side_effect = [(public, False), (staged, False)]

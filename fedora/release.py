@@ -374,11 +374,12 @@ def execute(a, tmp):
         if bootstrap:
             # Fedora can publish the signing key only after the first build.
             # Once staged, resume with a separately reviewed fingerprint.
-            require(not public and not staged, "First submission requires two empty repositories")
             evidence.update(bootstrap=True, trusted=False)
         bid = previous_build(api, a, public)
         if bid:
             return evidence | dict(build_id=bid, status="resumed")
+        if bootstrap:
+            require(not public and not staged, "First submission requires two empty repositories")
         require(public == staged, "Another repository change is pending")
         prior_version(a, public)
         require(f"{a.package}-{a.version}.x86_64.rpm" not in public, "Version already published")

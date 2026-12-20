@@ -1,5 +1,6 @@
 """Approval and idempotent publication of the existing BatCave Pages archive."""
 import argparse
+import json
 from pathlib import Path
 import os
 import re
@@ -7,7 +8,9 @@ import subprocess
 import sys
 import time
 
-from .intake import APPS, OWNER, ROOT, api, authorize, checksums, registered, require, require_current
+from .handoff import VERSION, save
+from .intake import (APPS, OWNER, POLICY, ROOT, api, authorize, checksums, identity,
+                     registered, require, require_current, validate_registration)
 
 sys.path.insert(0, str(ROOT / "apt"))
 import archive
@@ -27,7 +30,36 @@ def allow(record, action, env):
         return
     require(env["GITHUB_REF"] == tag and env["GITHUB_EVENT_NAME"] == "workflow_dispatch",
             "publishing requires a manual run on the exact approved APT signing tag")
-    authorize(record, "apt")
+    grant = authorize(record, "apt")
+    require(env["GITHUB_SHA"] == record["source"], "signing tag must point to the reviewed source")
+    binding = identity({"record": record, "approval": grant})
+    if action != "plan":
+        require(env.get("BINDING") == binding, "candidate or approval changed since preparation")
+    return binding
+
+
+def load_policy(version, toolkit):
+    """Refresh only reviewed data on the runner. Never run code from a floating branch."""
+    require(re.fullmatch(VERSION, version), "invalid package version")
+    require(re.fullmatch("[0-9a-f]{40}", toolkit) and subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True).strip() == toolkit, "unexpected toolkit version")
+    subprocess.run(["git", "fetch", "--no-tags", "--depth=1",
+                    "https://github.com/TheGreenCedar/LinuxRelease.git", "refs/heads/main"], check=True)
+    revision = subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], text=True).strip()
+    subprocess.run(["git", "diff", "--exit-code", "--quiet", toolkit, revision,
+                    "--", "apt/policy/batcave"], check=True)
+
+    def data(path):
+        return json.loads(subprocess.check_output(["git", "show", f"{revision}:policy/{path}"]))
+
+    require(data("apps.json")[APP] == APPS[APP], "BatCave registration changed")
+    candidate = f"candidates/{APP}-{version}.json"
+    record = data(candidate)
+    validate_registration(record, APP, version)
+    save(POLICY / candidate, record)
+    save(POLICY / "approvals.json", data("approvals.json"))
+    require_current(revision)
+    return registered(APP, version)
 
 
 def package_set(record):
@@ -77,23 +109,19 @@ def publish(site, signed, targets):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["rehearse", "plan", "sign", "verify", "publish"])
+    p.add_argument("action", choices=["rehearse", "plan", "sign", "verify", "publish", "public"])
     p.add_argument("--version", required=True)
     a = p.parse_args()
-    record = registered(APP, a.version)
-    allow(record, a.action, os.environ)
+    record = load_policy(a.version, os.environ["TOOLKIT"])
+    binding = allow(record, a.action, os.environ)
     targets = package_set(record)
     checksums(record, Path("SHA256SUMS.txt"))
-    if a.action == "rehearse":
+    if a.action in ("rehearse", "public"):
         return
-    # Require the pinned implementation and approvals to remain current at each write gate.
-    revision = os.environ["TOOLKIT"]
-    require(re.fullmatch("[0-9a-f]{40}", revision) and subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], text=True).strip() == revision, "unexpected toolkit version")
-    require_current(revision)
     if a.action == "plan":
         matches = archive.current(Path("site/apt"), targets)
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+            print("binding=" + binding, file=stream)
             print("sign=" + ("false" if matches else "true"), file=stream)
     elif a.action == "sign":
         archive.sign(Path("unsigned"), Path("signed"), targets, Path(os.environ["GNUPGHOME"]))

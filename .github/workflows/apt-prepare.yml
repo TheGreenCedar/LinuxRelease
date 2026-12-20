@@ -12,6 +12,9 @@ on:
         required: true
         type: boolean
     outputs:
+      binding:
+        description: Digest of the exact reviewed candidate and APT grant
+        value: ${{ jobs.prepare.outputs.binding }}
       sign:
         description: A release needs a signature
         value: ${{ jobs.prepare.outputs.sign }}
@@ -30,6 +33,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       sign: ${{ steps.plan.outputs.sign }}
+      binding: ${{ steps.plan.outputs.binding }}
     steps:
       - name: Check out the pinned LinuxRelease implementation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,6 +62,11 @@ jobs:
           else
             python3 -m scripts.apt_workflow rehearse --version "$VERSION"
           fi
+      - name: Fetch the producer files only when needed
+        if: ${{ ! inputs.publish || steps.plan.outputs.sign == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           python3 -m scripts.intake --app batcave --version "$VERSION" --apt-only --out out
       - name: Rehearse without production credentials
         if: ${{ ! inputs.publish }}

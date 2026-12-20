@@ -70,7 +70,7 @@ jobs:
           path: current
           persist-credentials: false
       - name: Verify archive and installed trust anchors
-        if: inputs.live_apt
+        if: inputs.live_apt && inputs.app == 'batcave'
         env:
           VERSION: ${{ steps.review.outputs.version }}
         run: |

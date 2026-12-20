@@ -82,7 +82,9 @@ class IntakeTests(unittest.TestCase):
                   record_sha256=intake.identity(record),qa="https://github.com/TheGreenCedar/BatCave/actions/runs/50557257223")
         self.assertEqual(intake.authorize(record,"copr-submit",[ok]),ok)
         for key, value in [("app","speakerdesk"),("version","0.2.3-2"),("record_sha256","f"*64),
-                           ("destination","copr-promote"),("qa","")]:
+                           ("destination","copr-promote"),("qa",""),
+                           ("qa","https://github.com/TheGreenCedar/Speakerdesk/actions/runs/50638261691"),
+                           ("qa","https://github.com/TheGreenCedar/BatCave/actions/runs/1")]:
             with self.subTest(key),self.assertRaises(ValueError):
                 intake.authorize(record,"copr-submit",[{**ok,key:value}])
         with self.assertRaises(ValueError):

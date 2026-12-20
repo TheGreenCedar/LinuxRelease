@@ -55,6 +55,7 @@ jobs:
         env:
           KEY: ${{ secrets.BATCAVE_APT_SIGNING_KEY_B64 }}
           GH_TOKEN: ${{ github.token }}
+          BINDING: ${{ needs.prepare.outputs.binding }}
         run: |
           set -euo pipefail
           umask 077
@@ -72,7 +73,7 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: sign
+    needs: [prepare, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -89,6 +90,7 @@ jobs:
       - name: Reconstruct indexes and catalogs from the original DEBs
         env:
           GH_TOKEN: ${{ github.token }}
+          BINDING: ${{ needs.prepare.outputs.binding }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends apt-utils appstream
@@ -126,10 +128,11 @@ jobs:
       - name: Verify the previous pool, push one update and request a Pages build
         env:
           GH_TOKEN: ${{ github.token }}
+          BINDING: ${{ needs.prepare.outputs.binding }}
         run: python3 -m scripts.apt_workflow publish --version "$VERSION"
 
   public:
-    needs: deploy
+    needs: [prepare, deploy]
     if: always() && !cancelled() && needs.deploy.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -147,6 +150,8 @@ jobs:
       - name: Verify installation and upgrade from Pages
         env:
           IMAGE: ${{ matrix.image }}
+          GH_TOKEN: ${{ github.token }}
+          BINDING: ${{ needs.prepare.outputs.binding }}
         run: |
-          python3 -c 'import os, pathlib; from scripts.intake import registered, checksums; checksums(registered("batcave", os.environ["VERSION"]), pathlib.Path("SHA256SUMS.txt"))'
+          python3 -m scripts.apt_workflow public --version "$VERSION"
           bash apt/check-public.sh "$IMAGE" "$VERSION" SHA256SUMS.txt
