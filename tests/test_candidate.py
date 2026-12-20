@@ -38,3 +38,25 @@ class Registration(unittest.TestCase):
                     candidate.register(record | dict(run=80))
                 self.assertEqual(json.loads(path.read_text()), record)
                 self.assertEqual(json.loads(approvals.read_text()), [])
+
+    def test_a_successful_partial_review_cannot_be_used_to_skip_apt(self):
+        record = intake.registered("batcave", "0.2.3-1")
+        sha = record["files"]["batcave-monitor-0.2.3-1.fc45.src.rpm"]["sha256"]
+        fedora = dict(action="dry-run", status="local-source-checked", package="batcave-monitor",
+                      version="0.2.3-1.fc45", sha256=sha, chroot="fedora-45-x86_64")
+        report = dict(install=True, removal=True, public_version="0.2.2-1", local_upgrade_to="0.2.3-1",
+                      images=["debian:bookworm", "debian:trixie", "ubuntu:noble", "ubuntu:resolute"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "dry-run.json").write_text(json.dumps(fedora))
+            with self.assertRaisesRegex(ValueError, "APT"):
+                candidate.check_receipts(record, root)
+            for change in [{"images": report["images"][:-1]}, {"removal":False}, {"local_upgrade_to":None}]:
+                (root / "apt.json").write_text(json.dumps(report | change))
+                with self.assertRaises(ValueError):
+                    candidate.check_receipts(record, root)
+            (root / "apt.json").write_text(json.dumps(report))
+            candidate.check_receipts(record, root)
+            (root / "dry-run.json").write_text(json.dumps(fedora | {"sha256": "0"*64}))
+            with self.assertRaisesRegex(ValueError, "Fedora"):
+                candidate.check_receipts(record, root)

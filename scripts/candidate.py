@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 
-from .handoff import APPS, require
+from .handoff import APPS, names, require
 from .intake import OWNER, POLICY, api, context, identity, validate_registration
 
 CENTRAL = "TheGreenCedar/LinuxRelease"
@@ -30,6 +30,26 @@ def wait(repo, run):
                     "--interval", "30"], check=True)
 
 
+def check_receipts(record, receipts):
+    app, version = record["app"], record["version"]
+    source = names(app, version, "fedora")[0]
+    require((receipts / "dry-run.json").is_file(), "missing Fedora source check")
+    dry = json.loads((receipts / "dry-run.json").read_text())
+    require(dry["action"] == "dry-run" and dry["status"] == "local-source-checked"
+            and dry["chroot"] == "fedora-45-x86_64" and dry["package"] == APPS[app]["package"]
+            and dry["version"] == version + ".fc45" and dry["sha256"] == record["files"][source]["sha256"],
+            "Fedora review does not match the candidate")
+    if "bookworm" in APPS[app]["targets"]:
+        from .apt_workflow import package_set
+
+        require((receipts / "apt.json").is_file(), "missing live APT checks, resume with --run")
+        report = json.loads((receipts / "apt.json").read_text())
+        upgrade = None if report["public_version"] == version else version
+        require(report["images"] == [t.target.replace("/", ":") for t, _ in package_set(record)]
+                and report["install"] is True and report["removal"] is True
+                and report["local_upgrade_to"] == upgrade, "incomplete APT checks")
+
+
 def reviewed(app, review, producer=None):
     run = json.loads(gh("api", f"repos/{CENTRAL}/actions/runs/{review}"))
     require(run["id"] == review and run["path"] == ".github/workflows/review.yml"
@@ -41,7 +61,8 @@ def reviewed(app, review, producer=None):
     with tempfile.TemporaryDirectory() as tmp:
         gh("run", "download", str(review), "-R", CENTRAL, "--name", "review", "--dir", tmp)
         record = json.loads((Path(tmp) / "candidate.json").read_text())
-    validate_registration(record, app, record["version"])
+        validate_registration(record, app, record["version"])
+        check_receipts(record, Path(tmp) / "receipts")
     require(producer is None or record["run"] == producer, "review returned another producer run")
     ctx = context(app, record["run"], api(app, f"actions/runs/{record['run']}"))
     require(all(record[k] == v for k, v in ctx.items()), "producer changed since review")
