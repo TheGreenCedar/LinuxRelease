@@ -1,0 +1,65 @@
+{
+  "app": "batcave",
+  "artifacts": {
+    "bookworm": {
+      "bytes": 5022634,
+      "id": 17373520757,
+      "sha256": "e78c8646a494a7a25ff7de9808da504f7bbedea496bba08227a921e654f83066"
+    },
+    "fedora": {
+      "bytes": 204095537,
+      "id": 17373990301,
+      "sha256": "667f1d0cb4da057b950a5dc28b461c69412e46575e0b14c83ec6069d6866d70e"
+    },
+    "noble": {
+      "bytes": 5501796,
+      "id": 17372624465,
+      "sha256": "b63afe4c9437202bb0cc1c49b5b69d031c6abc86ecc64bc9d4796d9170fa33fb"
+    },
+    "resolute": {
+      "bytes": 5490308,
+      "id": 17372627644,
+      "sha256": "66ed7e28e0e7cf39193efecf0eaae2ab4833a1c61247390431a0a567a0a9aa63"
+    },
+    "trixie": {
+      "bytes": 5022014,
+      "id": 17373535474,
+      "sha256": "02f034a32fac596960eef933a84c747503ec6693c5f806ea45159143ee1a9f3d"
+    }
+  },
+  "attempt": 1,
+  "branch": "main",
+  "event": "workflow_dispatch",
+  "files": {
+    "batcave-monitor-0.2.3-2.fc45.src.rpm": {
+      "bytes": 199357314,
+      "sha256": "6e58f9e390522acf5cead29c754bede5d8750534eae7ce6cd90753ddfe12ec74"
+    },
+    "batcave-monitor-0.2.3-2.fc45.x86_64.rpm": {
+      "bytes": 4737150,
+      "sha256": "59abb8dcd978476d1f08dc86c75ccab7753cb2275648c5fc3eb51d221d537655"
+    },
+    "batcave-monitor_0.2.3-2.bookworm_amd64.deb": {
+      "bytes": 5021876,
+      "sha256": "371d17367c179ab378dc07d35df179fee4caabd1f85f69714a73359e607ee39a"
+    },
+    "batcave-monitor_0.2.3-2.noble_amd64.deb": {
+      "bytes": 5501050,
+      "sha256": "20c9339a1a1749f366b4ecb491b3e3ae31c6faa2fa555bd88db6ca7d38c7fe28"
+    },
+    "batcave-monitor_0.2.3-2.resolute_amd64.deb": {
+      "bytes": 5489550,
+      "sha256": "d7fd41fbc70bd2ad18345d9a10be4ec285baee1542c34b130de95f4c1d979275"
+    },
+    "batcave-monitor_0.2.3-2.trixie_amd64.deb": {
+      "bytes": 5021264,
+      "sha256": "8d113c8ec47116ca8e45b6307122424bf00166b3a4f687949cad6f529b374c42"
+    }
+  },
+  "public_ready": false,
+  "repository": "TheGreenCedar/BatCave",
+  "run": 50642664327,
+  "schema": 1,
+  "source": "cc4db1621f20c5270c0fa8e1f08c1ea3b6c7e523",
+  "version": "0.2.3-2"
+}
