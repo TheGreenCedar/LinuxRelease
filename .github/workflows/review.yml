@@ -1,0 +1,104 @@
+name: Review Linux packages
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Registered producer
+        type: choice
+        options: [batcave, speakerdesk]
+        required: true
+      run_id:
+        description: Successful producer run ID (leave empty for a registered version)
+        type: string
+      version:
+        description: Registered version and revision, for example 0.2.3-1 (leave empty for a new run)
+        type: string
+      live_apt:
+        description: Verify BatCave's current public feed in all four distributions
+        type: boolean
+        default: false
+permissions:
+  actions: read
+  contents: read
+jobs:
+  review:
+    if: github.repository == 'TheGreenCedar/LinuxRelease' && github.repository_id == '1504460513' && github.ref == 'refs/heads/main' && github.actor_id == '14635636' && github.triggering_actor == 'TheGreenCedar'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.review.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install package inspection tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-utils appstream rpm
+      - name: Identify the run and verify the exact package set
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          args=()
+          if [[ -n $RUN_ID ]]; then args+=(--run "$RUN_ID"); fi
+          if [[ -n $VERSION ]]; then args+=(--version "$VERSION"); fi
+          python3 -m scripts.intake --app "$APP" "${args[@]}" --out out
+          echo "version=$(jq -r .version out/candidate.json)" >> "$GITHUB_OUTPUT"
+      - name: Rehearse APT signing with a disposable key
+        if: inputs.app == 'batcave'
+        env:
+          VERSION: ${{ steps.review.outputs.version }}
+        run: |
+          python3 apt/archive.py rehearse --app batcave --version "$VERSION" \
+            --checksums out/SHA256SUMS.txt --packages out/packages
+      - name: Fetch the public archive
+        if: inputs.live_apt && inputs.app == 'batcave'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TheGreenCedar/BatCave
+          ref: gh-pages
+          path: current
+          persist-credentials: false
+      - name: Verify archive and installed trust anchors
+        if: inputs.live_apt
+        env:
+          VERSION: ${{ steps.review.outputs.version }}
+        run: |
+          test -d current/apt
+          python3 apt/archive.py verify --app batcave --version "$VERSION" \
+            --checksums out/SHA256SUMS.txt --input current/apt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review
+          path: |
+            out/candidate.json
+            out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  public:
+    needs: review
+    if: inputs.live_apt && inputs.app == 'batcave'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:bookworm', 'debian:trixie', 'ubuntu:noble', 'ubuntu:resolute']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review
+          path: receipt
+      - name: Check install, upgrade and removal from the live source
+        env:
+          VERSION: ${{ needs.review.outputs.version }}
+          IMAGE: ${{ matrix.image }}
+        run: bash apt/check-public.sh "$IMAGE" "$VERSION" receipt/SHA256SUMS.txt

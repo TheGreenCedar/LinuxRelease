@@ -367,7 +367,7 @@ def rehearse(unsigned, targets, destination=None):
             merge(signed, signed, Path(tmp) / "merged", test)
 
 
-def public(targets):
+def public(targets, app_name):
     require(Path("/.dockerenv").is_file() and os.geteuid() == 0, "Run only inside a disposable Docker container")
     info = platform.freedesktop_os_release()
     pair = f"{info['ID']}/{info['VERSION_CODENAME']}"
@@ -376,7 +376,7 @@ def public(targets):
             app = target.app
             source = f"{pair}/{app.package}.sources"
             subprocess.run(["bash", HERE / "public.sh", app.package, app.component, target.metadata["Version"],
-                            f"{app.url}/{source}", app.sources["apt/" + source], expected], check=True)
+                            f"{app.url}/{source}", app.sources["apt/" + source], expected, app_name], check=True)
             return
     raise ValueError(f"Unsupported distribution: {pair}")
 
@@ -433,7 +433,7 @@ def main():
     elif args.command == "merge":
         merge(args.input, args.previous, args.output, targets)
     elif args.command == "public":
-        public(targets)
+        public(targets, args.app)
     print(f"{args.command} passed for {app.package} {args.version} ({len(targets)} suites)")
 
 

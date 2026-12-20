@@ -2,8 +2,9 @@
 # Invoked by archive.py public, only in a fresh disposable Docker container.
 set -euo pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
-[[ -f /.dockerenv && $EUID == 0 && $(dpkg --print-architecture) == amd64 && $# == 6 ]]
+[[ -f /.dockerenv && $EUID == 0 && $(dpkg --print-architecture) == amd64 && $# == 7 ]]
 name=$1 component=$2 version=$3 url=$4 source_sha=$5 deb_sha=$6
+tools=$(cd "$(dirname "$0")" && pwd)
 source_file="/etc/apt/sources.list.d/$name.sources"
 [[ ! -e $source_file && ! -L $source_file && ! -e /usr/bin/$name ]]
 work=$(mktemp -d)
@@ -49,3 +50,6 @@ apt-get -y install --only-upgrade "$name"
 check_install
 purge
 rm -- "$source_file"
+
+# Reuse the exact download to test altered signatures and indexes offline.
+bash "$tools/test.sh" --app "$7" "${debs[0]}"
