@@ -2,9 +2,6 @@ name: Check BatCave APT inputs
 on:
   workflow_call:
     inputs:
-      toolkit:
-        required: true
-        type: string
       version:
         required: true
         type: string
@@ -23,7 +20,6 @@ permissions:
   actions: read
 env:
   VERSION: ${{ inputs.version }}
-  TOOLKIT: ${{ inputs.toolkit }}
 jobs:
   prepare:
     if: >-
@@ -39,7 +35,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TheGreenCedar/LinuxRelease
-          ref: ${{ inputs.toolkit }}
+          ref: ${{ job.workflow_sha || 'missing-workflow-sha' }}
           persist-credentials: false
       - name: Install package inspection tools
         run: |
@@ -54,6 +50,7 @@ jobs:
       - name: Check candidate and previous archive
         id: plan
         env:
+          TOOLKIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           PUBLISH: ${{ inputs.publish }}
         run: |

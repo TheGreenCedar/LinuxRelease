@@ -1,0 +1,7 @@
+# GitHub.com exposes the reusable workflow's own commit in job.workflow_sha.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context
+# actionlint 1.7.12 predates this property. Keep every other expression check.
+paths:
+  ".github/workflows/apt*.yml":
+    ignore:
+      - '^property "workflow_sha" is not defined in object type \{check_run_id:'

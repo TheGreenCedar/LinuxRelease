@@ -2,18 +2,12 @@ name: Manage the BatCave APT archive
 on:
   workflow_call:
     inputs:
-      toolkit:
-        required: true
-        type: string
       version:
         required: true
         type: string
       publish:
         required: true
         type: boolean
-    secrets:
-      BATCAVE_APT_SIGNING_KEY_B64:
-        required: false
 permissions:
   contents: read
   actions: read
@@ -22,14 +16,12 @@ concurrency:
   cancel-in-progress: false
 env:
   VERSION: ${{ inputs.version }}
-  TOOLKIT: ${{ inputs.toolkit }}
 
 jobs:
   prepare:
     uses: ./.github/workflows/apt-prepare.yml
     with:
       version: ${{ inputs.version }}
-      toolkit: ${{ inputs.toolkit }}
       publish: ${{ inputs.publish }}
 
   sign:
@@ -45,7 +37,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TheGreenCedar/LinuxRelease
-          ref: ${{ inputs.toolkit }}
+          ref: ${{ job.workflow_sha || 'missing-workflow-sha' }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -54,6 +46,7 @@ jobs:
       - name: Sign verified indexes with the existing tag-restricted key
         env:
           KEY: ${{ secrets.BATCAVE_APT_SIGNING_KEY_B64 }}
+          TOOLKIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           BINDING: ${{ needs.prepare.outputs.binding }}
         run: |
@@ -81,7 +74,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TheGreenCedar/LinuxRelease
-          ref: ${{ inputs.toolkit }}
+          ref: ${{ job.workflow_sha || 'missing-workflow-sha' }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -89,6 +82,7 @@ jobs:
           path: signed
       - name: Reconstruct indexes and catalogs from the original DEBs
         env:
+          TOOLKIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           BINDING: ${{ needs.prepare.outputs.binding }}
         run: |
@@ -112,7 +106,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TheGreenCedar/LinuxRelease
-          ref: ${{ inputs.toolkit }}
+          ref: ${{ job.workflow_sha || 'missing-workflow-sha' }}
           persist-credentials: false
       - name: Fetch the current site without saving a credential
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,6 +121,7 @@ jobs:
           path: signed
       - name: Verify the previous pool, push one update and request a Pages build
         env:
+          TOOLKIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           BINDING: ${{ needs.prepare.outputs.binding }}
         run: python3 -m scripts.apt_workflow publish --version "$VERSION"
@@ -145,11 +140,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TheGreenCedar/LinuxRelease
-          ref: ${{ inputs.toolkit }}
+          ref: ${{ job.workflow_sha || 'missing-workflow-sha' }}
           persist-credentials: false
       - name: Verify installation and upgrade from Pages
         env:
           IMAGE: ${{ matrix.image }}
+          TOOLKIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           BINDING: ${{ needs.prepare.outputs.binding }}
         run: |
