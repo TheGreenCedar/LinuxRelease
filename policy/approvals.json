@@ -1,9 +1,1 @@
-[
-  {
-    "app": "speakerdesk",
-    "version": "0.8.3-6",
-    "destination": "copr-submit",
-    "record_sha256": "07d51e4a9e83dbc918748366f431a66bea6bd36bae068b6b0ed77e6ce704211c",
-    "qa": "https://github.com/TheGreenCedar/Speakerdesk/actions/runs/51091225102"
-  }
-]
+[]
