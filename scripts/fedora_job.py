@@ -38,6 +38,18 @@ def approval(mode, record, key, build, evidence, grants=None):
     return False
 
 
+def paired_approval(proof, key, grants=None):
+    """Authorize the earlier inspected sibling independently of the current build."""
+    app, = [name for name, meta in APPS.items() if meta["package"] == proof["package"]]
+    version = proof["version"].removesuffix(".fc45")
+    rec = registered(app, version)
+    source = names(app, version, "fedora")[0]
+    require(proof["action"] == "inspect" and proof["sha256"] == rec["files"][source]["sha256"],
+            "paired inspection is not for the registered source")
+    approval("promote", rec, key, str(proof["build_id"]), proof, grants)
+    return identity(proof)
+
+
 def inputs(mode, env, receipts):
     """Use data from the producer only for a source dry run. Other actions require a registration."""
     if mode in {"key", "setup"}:
@@ -57,7 +69,8 @@ def inputs(mode, env, receipts):
     mounts = ["-v", f"{source}:/source.src.rpm:ro"]
     if mode == "dry-run":
         return args, mounts
-    key = json.loads((POLICY / "copr.json").read_text())["fingerprint"]
+    policy = json.loads((POLICY / "copr.json").read_text())
+    key = policy["fingerprint"]
     if mode in {"inspect", "promote", "verify"}:
         require(re.fullmatch("[1-9][0-9]*", build), "expected an exact COPR build ID")
         args += ["--build-id", build]
@@ -65,6 +78,12 @@ def inputs(mode, env, receipts):
     if mode == "promote":
         evidence = json.loads((receipts / "inspect.json").read_text())
         args += ["--inspection", "/receipts/inspect.json"]
+        plan = policy.get("staging")
+        if plan:
+            require((plan["package"], plan["version"], plan["sha256"]) ==
+                    (APPS[app]["package"], version + ".fc45", info["sha256"]),
+                    "promote the pair using the second inspected candidate")
+            args += ["--paired-inspection", paired_approval(plan["inspection"], key)]
     if mode in WRITES and approval(mode, candidate, key, build, evidence):
         return [*args, "--bootstrap"], mounts
     require(key and re.fullmatch(r"[0-9A-F]{40}|[0-9A-F]{64}", key), "missing COPR key pin")

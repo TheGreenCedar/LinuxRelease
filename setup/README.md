@@ -52,7 +52,9 @@ The [Fedora workflow](https://github.com/TheGreenCedar/LinuxRelease/actions/work
 
 Inspect the first build and retain its complete `inspect.json`. To stage a second build against that exact set, add a `staging` entry to `policy/copr.json` alongside the fingerprint. Use the second source RPM’s `package`, `version` (including `.fc45`) and `sha256`, plus the first receipt as `inspection`. Approve only the second submission. The workflow checks the first build and staged RPM hashes before uploading and during inspection. Remove the grant after submission.
 
-This allowance cannot authorize promotion. COPR regenerates a whole project at once, so single-build promotion will refuse the combined change. Keep both builds staged until every build has passed inspection and the owner has approved the complete set for publication.
+COPR publishes the entire project in one update. After both inspections pass and the owner approves the complete set, add a separate `copr-promote` grant for each exact build and its inspection hash. Run `promote` on the **second** candidate. The workflow repeats its inspection, checks both grants, checks the first build against the recorded receipt and refuses any other change. A single grant cannot publish the pair.
+
+After the automatic public install test for the second package, run `verify` on the first. Compare both public receipts with the approved hashes. Remove the grants and `staging` entry once complete, retaining the key fingerprint. If regeneration succeeded but a public check failed, retry `verify` without regenerating.
 
 ### Credential isolation
 

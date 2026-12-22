@@ -65,3 +65,48 @@ class PendingBuild(unittest.TestCase):
             r.require_staging_base(baseline, dict.fromkeys(baseline, "a"*64), resuming=True)
         # Resuming an upload never writes. Its own outputs may now be present.
         r.require_staging_base(baseline, baseline | {"new.rpm": "a"*64}, resuming=True)
+
+    def test_pair_needs_matching_approval_hash_and_exact_complete_repository(self):
+        from scripts.intake import identity
+        self.args.action = "promote"
+        self.args.paired_inspection = "0"*64
+        with self.assertRaises(r.Stop):
+            self.baseline()
+        self.args.paired_inspection = identity(self.proof)
+        self.assertEqual(self.baseline(), self.outputs)
+        self.args.build_id = 110
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        current = {"speakerdesk.rpm":"a"*64}
+        combined = current | self.outputs
+        evidence = dict(action="promote", signed_rpms=current)
+        regenerate = self.api.project_proxy.regenerate_repos
+        with TemporaryDirectory() as d, patch.object(r, "previous_build", return_value=110):
+            self.args.inspection = Path(d)/"inspect.json"
+            self.args.inspection.write_text(r.json.dumps(evidence | dict(action="inspect")))
+            for public, staged in [({}, current), ({}, combined | {"extra":"b"*64}),
+                                   (current, combined), ({}, combined | {"speakerdesk.rpm":"d"*64})]:
+                with self.assertRaises(r.Stop):
+                    r.promote(self.api, self.args, evidence, public, staged, self.outputs)
+            regenerate.assert_not_called()
+            result = r.promote(self.api, self.args, evidence, {}, combined, self.outputs)
+            self.assertEqual(result["published_set"], combined)
+            regenerate.assert_called_once_with(r.OWNER, r.PROJECT)
+
+    def test_verification_waits_for_both_approved_builds(self):
+        self.args.action = "verify"
+        current = {"speakerdesk.rpm":"a"*64}
+        combined = current | self.outputs
+        expected = r.verification_set(self.args, current, self.plan)
+        self.assertEqual(expected, combined)
+        self.assertTrue(r.pending({}, combined, expected))
+        self.assertFalse(r.pending(combined, combined, expected))
+        with self.assertRaises(r.Stop):
+            r.pending(current, combined, expected)
+        with self.assertRaises(r.Stop):
+            r.pending({}, combined | {"other":"c"*64}, expected)
+        wrong = combined | dict.fromkeys(self.outputs, "f"*64)
+        with self.assertRaises(r.Stop):
+            r.pending(wrong, wrong, expected)
+        self.assertEqual(r.verification_set(self.args, current, None), current)

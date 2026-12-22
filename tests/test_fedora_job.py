@@ -52,3 +52,19 @@ class FedoraGate(unittest.TestCase):
                 job.current_checkout(env | {k:v})
         with patch("subprocess.check_output", side_effect=["1"*40,"2"*40]), self.assertRaises(ValueError):
             job.current_checkout(env)
+
+    def test_pair_requires_approval_for_the_other_registered_build(self):
+        rec = intake.registered("batcave", "0.2.3-2")
+        digest = rec["files"]["batcave-monitor-0.2.3-2.fc45.src.rpm"]["sha256"]
+        proof = self.report | dict(package="batcave-monitor", version="0.2.3-2.fc45", sha256=digest)
+        grant = self.grant | dict(version=rec["version"], destination="copr-promote",
+                                 record_sha256=intake.identity(rec), build_id=77,
+                                 qa=f"https://github.com/{rec['repository']}/actions/runs/{rec['run']}",
+                                 inspection_sha256=intake.identity(proof))
+        self.assertEqual(job.paired_approval(proof, self.key, [grant]), intake.identity(proof))
+        for grants in [[], [grant,grant], [grant | {"build_id": 78}], [grant | {"inspection_sha256": "c"*64}]]:
+            with self.assertRaises(ValueError):
+                job.paired_approval(proof, self.key, grants)
+        altered = proof | dict(sha256="d"*64)
+        with self.assertRaises(ValueError):
+            job.paired_approval(altered, self.key, [grant | dict(inspection_sha256=intake.identity(altered))])

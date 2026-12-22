@@ -149,9 +149,15 @@ def build_outputs(api, bid, package, version):
 def staging_baseline(api, a, public, plan):
     """Only a named follow-up build can coexist with an inspected sibling.
 
-    Never use this allowance for regeneration. COPR publishes the entire delta.
+    Regeneration requires the separately authorized inspection digest.
     """
-    if (not plan or a.action not in ("submit", "inspect") or getattr(a, "bootstrap", False)
+    pair = getattr(a, "paired_inspection", None) if a.action == "promote" else None
+    if pair:
+        require(plan and (plan["package"], plan["version"], plan["sha256"]) ==
+                (a.package, a.version, a.sha256), "Wrong paired promotion target")
+        body = json.dumps(plan["inspection"], sort_keys=True, separators=(",", ":")).encode()
+        require(hashlib.sha256(body).hexdigest() == pair, "Paired inspection changed")
+    if (not plan or (a.action not in ("submit", "inspect") and not pair) or getattr(a, "bootstrap", False)
             or (plan["package"], plan["version"], plan["sha256"]) != (a.package, a.version, a.sha256)):
         return public
     proof = plan["inspection"]
@@ -250,6 +256,16 @@ def pending(public, staged, approved):
             "COPR repository delta differs from the approved release")
     require(not (public.keys() & approved.keys()) or public == staged, "Partial release in public repo")
     return public != staged
+
+
+def verification_set(a, outputs, plan):
+    """A mirror may still show the entire pre-promotion repository."""
+    if plan and (plan["package"], plan["version"], plan["sha256"]) == (a.package, a.version, a.sha256):
+        proof = plan["inspection"]
+        require(proof["fingerprint"] == a.fingerprint and not outputs.keys() & proof["signed_rpms"].keys(),
+                "Paired verification set conflicts with this build")
+        return outputs | proof["signed_rpms"]
+    return outputs
 
 
 def check_build(api, a):
@@ -364,16 +380,21 @@ def install_check(a, binary, key, prior):
         absent()
 
 
-def promote(api, a, evidence, public, staged):
+def promote(api, a, evidence, public, staged, sibling=None):
     require(json.loads(a.inspection.read_text()) == evidence | dict(action="inspect"),
             "Inspection evidence does not match this release")
     # Regeneration has no compare-and-swap API. Serialize the entire release
     # workflow and allow no out-of-band writer until verify has finished.
-    change = pending(public, staged, evidence["signed_rpms"])
-    require(previous_build(api, a, public) == a.build_id, "Build history changed before promotion")
+    sibling = sibling or {}
+    require(bool(sibling) == bool(getattr(a, "paired_inspection", None))
+            and not sibling.keys() & evidence["signed_rpms"].keys(), "Missing or conflicting paired RPMs")
+    combined = evidence["signed_rpms"] | sibling
+    change = pending(public, staged, combined)
+    require(previous_build(api, a, public | sibling) == a.build_id, "Build history changed before promotion")
     if change:
         api.project_proxy.regenerate_repos(OWNER, PROJECT)
-    return evidence | dict(status="regeneration-requested" if change else "already-public")
+    return evidence | dict(status="regeneration-requested" if change else "already-public",
+                           published_set=combined)
 
 
 def execute(a, tmp):
@@ -434,20 +455,22 @@ def execute(a, tmp):
     public, catalog = repository(PUBLIC)
     staged, _ = repository(STAGED)
     baseline = staging_baseline(api, a, public, plan)
-    change = pending(baseline, staged, outputs)
+    expected = verification_set(a, outputs, plan) if a.action == "verify" else outputs
+    change = pending(baseline, staged, expected)
     if a.action == "verify":
         deadline = time.monotonic() + 600
         while change:
             require(time.monotonic() < deadline, "Public repository still lacks the inspected release")
             time.sleep(15)
             public, catalog = repository(PUBLIC)
-            change = pending(public, staged, outputs)
+            change = pending(public, staged, expected)
 
     prior = prior_version(a, public)
     evidence.update(build_id=a.build_id, signed_rpms=outputs, appstream_id=APPS[a.package],
                     upgrade_from=prior, fresh_install=True, removal=True)
     if a.action == "promote":
-        return promote(api, a, evidence, public, staged)
+        sibling = {k: v for k, v in baseline.items() if k not in public}
+        return promote(api, a, evidence, public, staged, sibling)
 
     install_check(a, tmp / f"{a.package}-{a.version}.x86_64.rpm", key, prior)
     if a.action == "verify":
@@ -477,6 +500,7 @@ def main():
             action.add_argument("--build-id", required=True, type=int)
         if name == "promote":
             action.add_argument("--inspection", required=True, type=Path)
+            action.add_argument("--paired-inspection", help="Separately approved sibling inspection SHA-256")
     args = parser.parse_args()
     try:
         with TemporaryDirectory() as tmp:
