@@ -6,8 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 
-from .handoff import APPS, ROOT, names, require
-from .intake import (OWNER, POLICY, authorize, check_file, identity, registered,
+from fedora import release
+from .handoff import APPS, ROOT, names, require, sha
+from .intake import (HEX, OWNER, POLICY, authorize, check_file, identity, registered,
                      require_current, validate_registration)
 
 WRITES = {"setup", "submit", "promote"}
@@ -50,11 +51,44 @@ def paired_approval(proof, key, grants=None):
     return identity(proof)
 
 
-def inputs(mode, env, receipts):
-    """Use data from the producer only for a source dry run. Other actions require a registration."""
-    if mode in {"key", "setup"}:
-        return [], []
-    app, build = env["APP"], env.get("BUILD_ID", "")
+def catalog_source(version):
+    """The catalog is built here, without a separate producer workflow."""
+    record = json.loads((POLICY / "catalog.json").read_text())
+    require(version == record["version"] and release.valid_release(release.CATALOG, version + ".fc45")
+            and re.fullmatch(HEX, record["sha256"]), "invalid catalog registration")
+    source = ROOT / "fedora/catalog" / f"{release.CATALOG}-{version}.fc45.src.rpm"
+    require(source.is_file() and not source.is_symlink() and sha(source) == record["sha256"],
+            "catalog source differs from its registration")
+    return record, release.CATALOG, source, record["sha256"]
+
+
+def catalog_approval(mode, record, key, build, evidence):
+    grant = record["approval"]
+    expected = dict(action=mode, sha256=record["sha256"])
+    if mode == "promote":
+        require(isinstance(grant, dict) and type(grant.get("build_id")) is int
+                and str(grant["build_id"]) == build and isinstance(evidence, dict),
+                "expected an approved catalog build and inspection")
+        expected.update(build_id=int(build), inspection_sha256=identity(evidence))
+        version = record["version"] + ".fc45"
+        stem = f"{release.CATALOG}-{version}"
+        fields = dict(action="inspect", project=release.FULL, chroot=release.CHROOT,
+                      package=release.CATALOG, version=version, sha256=record["sha256"],
+                      upload=f"{record['sha256']}-{stem}.src.rpm", fingerprint=key,
+                      catalog_components=release.APPS)
+        rpms = evidence.get("signed_rpms")
+        require(all(evidence.get(k) == v for k, v in fields.items())
+                and type(evidence.get("build_id")) is int and evidence["build_id"] == int(build)
+                and evidence.get("fresh_install") is True and evidence.get("removal") is True
+                and evidence.get("applications_installed") is False and "upgrade_from" in evidence
+                and (evidence["upgrade_from"] is None or release.valid_release(release.CATALOG, evidence["upgrade_from"]))
+                and isinstance(rpms, dict) and rpms.keys() == {stem + ".src.rpm", stem + ".noarch.rpm"}
+                and all(isinstance(value, str) and re.fullmatch(HEX, value) for value in rpms.values()),
+                "invalid catalog inspection")
+    require(grant == expected, "catalog operation differs from its approval")
+
+
+def producer_source(mode, app, env):
     candidate = json.loads(Path("out/candidate.json").read_text())
     version = candidate["version"]
     validate_registration(candidate, app, version)
@@ -64,13 +98,26 @@ def inputs(mode, env, receipts):
     info = candidate["files"][name]
     source = ROOT / "out/packages" / name
     check_file(source, info)
-    args = ["--package", APPS[app]["package"], "--version", version + ".fc45",
-            "--sha256", info["sha256"], "--srpm", "/source.src.rpm"]
+    return candidate, APPS[app]["package"], source, info["sha256"]
+
+
+def inputs(mode, env, receipts):
+    if mode in {"key", "setup"}:
+        return [], []
+    app, build = env["APP"], env.get("BUILD_ID", "")
+    if app == "catalog":
+        candidate, package, source, digest = catalog_source(env["VERSION"])
+    else:
+        candidate, package, source, digest = producer_source(mode, app, env)
+    version = candidate["version"] + ".fc45"
+    args = ["--package", package, "--version", version, "--sha256", digest, "--srpm", "/source.src.rpm"]
     mounts = ["-v", f"{source}:/source.src.rpm:ro"]
     if mode == "dry-run":
         return args, mounts
     policy = json.loads((POLICY / "copr.json").read_text())
     key = policy["fingerprint"]
+    if app == "catalog":
+        require(not policy.get("staging"), "catalog requires a separate release")
     if mode in {"inspect", "promote", "verify"}:
         require(re.fullmatch("[1-9][0-9]*", build), "expected an exact COPR build ID")
         args += ["--build-id", build]
@@ -80,12 +127,14 @@ def inputs(mode, env, receipts):
         args += ["--inspection", "/receipts/inspect.json"]
         plan = policy.get("staging")
         if plan:
-            require((plan["package"], plan["version"], plan["sha256"]) ==
-                    (APPS[app]["package"], version + ".fc45", info["sha256"]),
+            require((plan["package"], plan["version"], plan["sha256"]) == (package, version, digest),
                     "promote the pair using the second inspected candidate")
             args += ["--paired-inspection", paired_approval(plan["inspection"], key)]
-    if mode in WRITES and approval(mode, candidate, key, build, evidence):
-        return [*args, "--bootstrap"], mounts
+    if mode in WRITES:
+        if app == "catalog":
+            catalog_approval(mode, candidate, key, build, evidence)
+        elif approval(mode, candidate, key, build, evidence):
+            return [*args, "--bootstrap"], mounts
     require(key and re.fullmatch(r"[0-9A-F]{40}|[0-9A-F]{64}", key), "missing COPR key pin")
     return [*args, "--fingerprint", key], mounts
 
@@ -93,11 +142,17 @@ def inputs(mode, env, receipts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=sorted(READS | WRITES))
-    mode = parser.parse_args().mode
+    parser.add_argument("--check-approval", action="store_true")
+    options = parser.parse_args()
+    mode = options.mode
     config = os.environ.pop("COPR_CONFIG", None)
     receipts = ROOT / "out/receipts"
     receipts.mkdir(exist_ok=True, parents=True)
     args, mounts = inputs(mode, os.environ, receipts)
+    if options.check_approval:
+        require(mode in {"submit", "promote"} and os.environ["APP"] == "catalog"
+                and config is None, "expected credential-free catalog preflight")
+        return
     command = ["docker", "run", "--rm", "-v", f"{ROOT}/fedora:/toolkit/fedora:ro",
                "-v", f"{POLICY}:/toolkit/policy:ro", "-v", f"{receipts}:/receipts", *mounts]
     use = ["python3", "-B", "fedora/release.py", mode, *args, "--evidence", f"/receipts/{mode}.json"]

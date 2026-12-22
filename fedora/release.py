@@ -12,6 +12,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -29,6 +30,10 @@ PUBLIC, STAGED = BASE + CHROOT + "/", BASE + CHROOT + "-devel/"
 SETTINGS = dict(enable_net=False, devel_mode=True, appstream=True, follow_fedora_branching=False)
 POLICY = json.loads((Path(__file__).resolve().parents[1] / "policy/apps.json").read_text())
 APPS = {app["package"]: app["app_id"] for app in POLICY.values() if "fedora" in app["targets"]}
+CATALOG = "thegreencedar-appstream"
+CATALOG_ORIGIN = "thegreencedar-linux"
+CATALOG_ROOT = Path("/usr/share/swcatalog")
+ICON_SIZES = {package: (48, 64, 128) if package == "batcave-monitor" else (64, 128) for package in APPS}
 VERSION = r"[0-9]+(?:\.[0-9]+)+-[0-9]+\.fc45"
 
 
@@ -106,11 +111,26 @@ def upload_name(a):
     return f"{a.sha256}-{a.package}-{a.version}.src.rpm"
 
 
+def valid_release(package, version):
+    return (package in APPS or package == CATALOG) and re.fullmatch(VERSION, version)
+
+
+def binary_arch(package):
+    return "noarch" if package == CATALOG else "x86_64"
+
+
+def binary_name(a):
+    return f"{a.package}-{a.version}.{binary_arch(a.package)}.rpm"
+
+
 def identity(a, path, arch, name=None):
     values = run("rpm", "-qp", "--nosignature", "--qf",
                  "%{NAME} %{EPOCHNUM} %{VERSION}-%{RELEASE} %{ARCH} %{SOURCEPACKAGE} %{SOURCERPM}", path)
     expected = "1 (none)" if arch == "src" else f"(none) {a.package}-{a.version}.src.rpm"
-    require(values == f"{name or a.package} 0 {a.version} x86_64 {expected}", f"Wrong {arch} RPM identity")
+    # A source RPM reports its build architecture in the header, too.
+    target = binary_arch(a.package)
+    require(arch in ("src", target) and values == f"{name or a.package} 0 {a.version} {target} {expected}",
+            f"Wrong {arch} RPM identity")
 
 
 def manifest(path):
@@ -129,9 +149,9 @@ def same_source(a, src):
 
 
 def build_outputs(api, bid, package, version):
-    require(package in APPS and re.fullmatch(VERSION, version),
+    require(valid_release(package, version),
             f"Unexpected source for build {bid}")
-    required = {(package, "src"), (package, "x86_64")}
+    required = {(package, "src"), (package, binary_arch(package))}
     allowed = required.copy()
     if package == "batcave-monitor":
         allowed.update({(package + "-debuginfo", "x86_64"), (package + "-debugsource", "x86_64")})
@@ -323,7 +343,7 @@ def require_container():
 
 def prior_version(a, public):
     import rpm
-    binary = re.compile(rf"{re.escape(a.package)}-({VERSION})\.x86_64\.rpm")
+    binary = re.compile(rf"{re.escape(a.package)}-({VERSION})\.{binary_arch(a.package)}\.rpm")
     versions = [match[1] for name in public if (match := binary.fullmatch(name))]
     older = None
     for version in versions:
@@ -336,25 +356,78 @@ def prior_version(a, public):
     return older
 
 
+def catalog_files():
+    xml = CATALOG_ROOT / "xml" / f"{CATALOG_ORIGIN}.xml.gz"
+    icons = {CATALOG_ROOT / "icons" / CATALOG_ORIGIN / f"{size}x{size}" / f"{app}.png": size
+             for package, app in APPS.items() for size in ICON_SIZES[package]}
+    return xml, icons
+
+
+def validate_catalog():
+    xml, icons = catalog_files()
+    require(all(p.is_file() and not p.is_symlink() for p in (xml, *icons)), "Missing catalog files")
+    try:
+        with gzip.open(xml) as stream:
+            root = ET.parse(stream).getroot()
+    except (OSError, EOFError, ET.ParseError) as exc:
+        raise Stop("Invalid compressed AppStream catalog") from exc
+    require(root.tag == "components" and root.get("origin") == CATALOG_ORIGIN and len(root) == len(APPS),
+            "Unexpected catalog origin or component count")
+    for package, app in APPS.items():
+        matches = [c for c in root if [e.text for e in c.findall("id")] == [app]]
+        require(len(matches) == 1, f"Expected one component for {app}")
+        component, = matches
+        require(component.tag == "component" and component.get("type") == "desktop-application"
+                and [e.text for e in component.findall("pkgname")] == [package]
+                and [(e.get("type"), e.text) for e in component.findall("launchable")] ==
+                [("desktop-id", app + ".desktop")], f"Wrong catalog mapping for {app}")
+        actual = [(e.get("type"), e.get("width"), e.get("height"), e.text) for e in component.findall("icon")]
+        expected = {("cached", str(size), str(size), app + ".png") for size in ICON_SIZES[package]}
+        expected.add(("stock", None, None, app))
+        require(len(actual) == len(expected) and set(actual) == expected, f"Wrong catalog icons for {app}")
+    for icon, size in icons.items():
+        data = icon.read_bytes()
+        require(data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", size, size))
+                and data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82"), f"Invalid catalog icon {icon.name}")
+
+
 def install_check(a, binary, key, prior):
     require_container()
-    app = APPS[a.package]
-    meta = Path(f"/usr/share/metainfo/{app}.metainfo.xml")
-    desktop = Path(f"/usr/share/applications/{app}.desktop")
+    if a.package == CATALOG:
+        xml, icons = catalog_files()
+        paths = (xml, *icons)
+    else:
+        app = APPS[a.package]
+        meta = Path(f"/usr/share/metainfo/{app}.metainfo.xml")
+        desktop = Path(f"/usr/share/applications/{app}.desktop")
+        paths = (meta, desktop)
     header = run("rpm", "-qp", "--nosignature", "--qf", "%{SHA256HEADER}", binary)
     require(re.fullmatch("[a-f0-9]{64}", header), "Missing RPM header checksum")
     dnf = ["dnf5", "-y"]
     repo = f"--from-repo=copr:copr.fedorainfracloud.org:{OWNER}:{PROJECT}"
     target = [repo, a.package] if a.action == "verify" else [binary]
 
+    def uninstalled(package):
+        status = subprocess.run(["rpm", "-q", package], stdout=subprocess.DEVNULL)
+        require(status.returncode == 1, f"Unexpected installed package {package}")
+
     def absent():
-        status = subprocess.run(["rpm", "-q", a.package], stdout=subprocess.DEVNULL)
-        require(status.returncode == 1 and not meta.exists() and not desktop.exists(),
-                "Expected a clean installation target")
+        uninstalled(a.package)
+        require(not any(p.exists() or p.is_symlink() for p in paths), "Expected a clean installation target")
+        if a.package == CATALOG:
+            for package in APPS:
+                uninstalled(package)
 
     def installed():
         require(run("rpm", "-q", "--qf", "%{SHA256HEADER}", a.package) == header,
                 "DNF did not install the signed, inspected RPM")
+        if a.package == CATALOG:
+            for package in APPS:
+                uninstalled(package)
+            run("rpm", "-V", CATALOG)
+            validate_catalog()
+            run("appstreamcli", "validate", "--no-net", xml)
+            return
         run("desktop-file-validate", desktop)
         run("appstreamcli", "validate", "--no-net", meta)
         component = ET.parse(meta).getroot()
@@ -371,7 +444,7 @@ def install_check(a, binary, key, prior):
     run(*dnf, "remove", a.package)
     absent()
     if prior:
-        run(*dnf, "install", repo, f"{a.package}-{prior}.x86_64")
+        run(*dnf, "install", repo, f"{a.package}-{prior}.{binary_arch(a.package)}")
         require(run("rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", a.package) == prior,
                 "Wrong upgrade baseline")
         run(*dnf, "upgrade", *target)
@@ -401,7 +474,7 @@ def execute(a, tmp):
     evidence = dict(project=FULL, chroot=CHROOT, action=a.action)
     bootstrap = a.action == "submit" and a.bootstrap
     if a.action not in ("setup", "key"):
-        require(re.fullmatch(VERSION, a.version)
+        require(valid_release(a.package, a.version)
                 and re.fullmatch("[0-9a-f]{64}", a.sha256), "Invalid release version or digest")
         require(a.srpm.name.endswith(".src.rpm") and a.srpm.is_file() and not a.srpm.is_symlink(),
                 "Provide a regular local .src.rpm")
@@ -445,7 +518,7 @@ def execute(a, tmp):
             require(not public and not staged, "First submission requires two empty repositories")
         require_staging_base(baseline, staged)
         prior_version(a, public)
-        require(f"{a.package}-{a.version}.x86_64.rpm" not in public, "Version already published")
+        require(binary_name(a) not in public, "Version already published")
         build = api.build_proxy.create_from_file(OWNER, PROJECT, str(source),
                                                  buildopts=dict(chroots=[CHROOT], enable_net=False))
         return evidence | dict(build_id=build["id"], status="submitted")
@@ -466,13 +539,17 @@ def execute(a, tmp):
             change = pending(public, staged, expected)
 
     prior = prior_version(a, public)
-    evidence.update(build_id=a.build_id, signed_rpms=outputs, appstream_id=APPS[a.package],
+    evidence.update(build_id=a.build_id, signed_rpms=outputs,
                     upgrade_from=prior, fresh_install=True, removal=True)
+    if a.package == CATALOG:
+        evidence.update(catalog_components=APPS, applications_installed=False)
+    else:
+        evidence.update(appstream_id=APPS[a.package])
     if a.action == "promote":
         sibling = {k: v for k, v in baseline.items() if k not in public}
         return promote(api, a, evidence, public, staged, sibling)
 
-    install_check(a, tmp / f"{a.package}-{a.version}.x86_64.rpm", key, prior)
+    install_check(a, tmp / binary_name(a), key, prior)
     if a.action == "verify":
         evidence.update(repository_appstream_metadata=catalog)
     return evidence
@@ -486,7 +563,7 @@ def main():
         action.add_argument("--evidence", required=True, type=Path)
         if name in ("setup", "key"):
             continue
-        action.add_argument("--package", required=True, choices=APPS)
+        action.add_argument("--package", required=True, choices=(*APPS, CATALOG))
         action.add_argument("--version", required=True)
         action.add_argument("--srpm", required=True, type=Path)
         action.add_argument("--sha256", required=True, type=str.lower)

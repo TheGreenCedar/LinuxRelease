@@ -4,7 +4,7 @@ runs:
   using: composite
   steps:
     - name: Load and verify the registered source
-      if: env.ACTION != 'key' && env.ACTION != 'setup'
+      if: env.ACTION != 'key' && env.ACTION != 'setup' && env.APP != 'catalog'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}

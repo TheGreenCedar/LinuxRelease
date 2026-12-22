@@ -9,9 +9,9 @@ on:
         default: dry-run
         required: true
       app:
-        description: Producer (ignored by setup and key)
+        description: App or catalog (ignored by setup and key)
         type: choice
-        options: [batcave, speakerdesk]
+        options: [batcave, speakerdesk, catalog]
         required: true
       version:
         description: Registered version and revision (ignored by setup and key)
@@ -50,6 +50,9 @@ jobs:
             *) exit 1 ;;
           esac
           python3 -m scripts.fedora_job "$mode"
+      - name: Confirm catalog approval before entering the COPR environment
+        if: inputs.app == 'catalog' && (inputs.action == 'submit' || inputs.action == 'promote')
+        run: python3 -m scripts.fedora_job "$ACTION" --check-approval
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.action != 'setup'
         with:

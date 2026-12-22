@@ -1,0 +1,12 @@
+{
+  "batcave": {
+    "version": "0.2.3-2",
+    "build_id": 11577009,
+    "sha256": "9bdb79048520e9f770796440a3319f0ebeea12141bc5603b5f5655e61dcc8784"
+  },
+  "speakerdesk": {
+    "version": "0.8.3-5",
+    "build_id": 11577106,
+    "sha256": "78fd2886c95a728b2c773aa1e2e1f88e1a85606e59d62b6cea13c5c5df20f636"
+  }
+}
