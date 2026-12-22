@@ -2,6 +2,17 @@
 
 Build and review Linux packages for [BatCave](https://github.com/TheGreenCedar/BatCave) and [Speakerdesk](https://github.com/TheGreenCedar/Speakerdesk) from one place. Each app owns its recipes, version and product tests. LinuxRelease checks the exact files and handles signing and delivery after separate owner approval.
 
+## Install on Fedora 45 x86-64
+
+Enable the [shared COPR repository](https://copr.fedorainfracloud.org/coprs/thegreencedar/linux/) once. Install both apps together or keep only the package name you want.
+
+```sh
+sudo dnf copr enable thegreencedar/linux
+sudo dnf install batcave-monitor speakerdesk
+```
+
+When DNF asks to import the project signing key, compare the full fingerprint with the [pinned fingerprint](policy/copr.json). Both apps receive updates through DNF.
+
 ## Prepare a candidate
 
 From a current checkout of this repository, use Python 3.11+ and the owner's authenticated GitHub CLI. Pick one app.
