@@ -4,10 +4,18 @@ Build and review Linux packages for [BatCave](https://github.com/TheGreenCedar/B
 
 ## Install on Fedora 45 x86-64
 
-Enable the [shared COPR repository](https://copr.fedorainfracloud.org/coprs/thegreencedar/linux/) once. Install both apps together or keep only the package name you want.
+Enable the [shared COPR repository](https://copr.fedorainfracloud.org/coprs/thegreencedar/linux/) once. For KDE Discover and GNOME Software, install the shared catalog.
 
 ```sh
 sudo dnf copr enable thegreencedar/linux
+sudo dnf install --refresh thegreencedar-appstream
+```
+
+Close and reopen your software center, then search for **BatCave Monitor** or **Speakerdesk**. The catalog contains the listings and icons. Each app installs separately. Keep the repository enabled for installs and updates.
+
+For a direct terminal install, enable the repository and skip the catalog. Keep only the package names you want.
+
+```sh
 sudo dnf install batcave-monitor speakerdesk
 ```
 
@@ -40,6 +48,8 @@ Fedora review checks the source RPM offline. COPR builds and signs a separate bi
 The records keep `public_ready` false. Desktop testing, redistribution review and publication decisions remain separate. Existing Apple, portable Linux and in-app update channels keep their own delivery paths.
 
 ## Release operations
+
+[Maintaining the software center catalog](fedora/catalog/README.md) covers the metadata package shared by both apps.
 
 [Setup and release guide](setup/README.md) covers the one Fedora credential, the existing BatCave signing key, destination approvals, retries and verification. [Approval policy](policy/approvals.json) starts empty. No producer receives a signing key or COPR credentials.
 
