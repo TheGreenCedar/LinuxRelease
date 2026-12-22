@@ -35,3 +35,17 @@ class Registry(unittest.TestCase):
                     self.assertIsNotNone(key)
                 if destination == "github":
                     self.assertNotIn("release", record)
+
+    def test_staging_policy_binds_inspection_to_registered_sources(self):
+        policy = json.loads((intake.POLICY / "copr.json").read_text())
+        plan = policy.get("staging")
+        if plan is None:
+            return
+        proof = plan["inspection"]
+        self.assertEqual(proof["fingerprint"], policy["fingerprint"])
+        self.assertNotEqual(proof["package"], plan["package"])
+        for entry in (plan, proof):
+            app, = [k for k, v in intake.APPS.items() if v["package"] == entry["package"]]
+            record = intake.registered(app, entry["version"].removesuffix(".fc45"))
+            name = f'{entry["package"]}-{entry["version"]}.src.rpm'
+            self.assertEqual(record["files"][name]["sha256"], entry["sha256"])

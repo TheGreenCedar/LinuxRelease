@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
@@ -143,6 +144,44 @@ def build_outputs(api, bid, package, version):
         files[filename] = (name, arch)
     require(required <= set(files.values()), f"Missing source or binary from build {bid}")
     return files
+
+
+def staging_baseline(api, a, public, plan):
+    """Only a named follow-up build can coexist with an inspected sibling.
+
+    Never use this allowance for regeneration. COPR publishes the entire delta.
+    """
+    if (not plan or a.action not in ("submit", "inspect") or getattr(a, "bootstrap", False)
+            or (plan["package"], plan["version"], plan["sha256"]) != (a.package, a.version, a.sha256)):
+        return public
+    proof = plan["inspection"]
+    source = SimpleNamespace(package=proof["package"], version=proof["version"], sha256=proof["sha256"])
+    bid, hashes = proof["build_id"], proof["signed_rpms"]
+    require(proof["action"] == "inspect" and proof["project"] == FULL and proof["chroot"] == CHROOT
+            and proof["fingerprint"] == a.fingerprint and proof["fresh_install"] is True
+            and proof["removal"] is True and source.package != a.package
+            and re.fullmatch(r"[0-9a-f]{64}", source.sha256) and proof["upload"] == upload_name(source),
+            "Invalid staged inspection")
+    build = api.build_proxy.get(bid)
+    config = api.build_proxy.get_source_build_config(bid)
+    require((build["id"], build["state"], build["ownername"], build["projectname"],
+             build["project_dirname"], build["submitter"], build["chroots"]) ==
+            (bid, "succeeded", OWNER, PROJECT, PROJECT, OWNER, [CHROOT])
+            and same_source(source, build["source_package"]) and config["source_type"] == "upload"
+            and config["source_dict"]["pkg"] == proof["upload"], "Staged build identity changed")
+    require(build_outputs(api, bid, source.package, source.version).keys() == hashes.keys()
+            and all(re.fullmatch(r"[0-9a-f]{64}", sha) for sha in hashes.values())
+            and not public.keys() & hashes.keys(), "Staged RPM set changed or already published")
+    return public | hashes
+
+
+def require_staging_base(expected, staged, *, resuming=False):
+    # A read-only resume may already see outputs of the requested build.
+    # Inspection still checks the complete delta before accepting those outputs.
+    if resuming:
+        require(expected.items() <= staged.items(), "Inspected staging baseline changed")
+    else:
+        require(expected == staged, "Another repository change is pending")
 
 
 def previous_build(api, a, public=None):
@@ -368,6 +407,7 @@ def execute(a, tmp):
         require(fingerprint == a.fingerprint, "COPR signing key differs from the approved fingerprint")
         evidence.update(fingerprint=fingerprint)
 
+    plan = json.loads((Path(__file__).resolve().parents[1] / "policy/copr.json").read_text()).get("staging")
     if a.action == "submit":
         public, _ = repository(PUBLIC)
         staged, _ = repository(STAGED)
@@ -375,12 +415,14 @@ def execute(a, tmp):
             # Fedora can publish the signing key only after the first build.
             # Once staged, resume with a separately reviewed fingerprint.
             evidence.update(bootstrap=True, trusted=False)
-        bid = previous_build(api, a, public)
+        baseline = staging_baseline(api, a, public, plan)
+        bid = previous_build(api, a, baseline)
         if bid:
+            require_staging_base(baseline, staged, resuming=True)
             return evidence | dict(build_id=bid, status="resumed")
         if bootstrap:
             require(not public and not staged, "First submission requires two empty repositories")
-        require(public == staged, "Another repository change is pending")
+        require_staging_base(baseline, staged)
         prior_version(a, public)
         require(f"{a.package}-{a.version}.x86_64.rpm" not in public, "Version already published")
         build = api.build_proxy.create_from_file(OWNER, PROJECT, str(source),
@@ -391,7 +433,8 @@ def execute(a, tmp):
     outputs = signed_outputs(a, tmp, directory, files, source, key)
     public, catalog = repository(PUBLIC)
     staged, _ = repository(STAGED)
-    change = pending(public, staged, outputs)
+    baseline = staging_baseline(api, a, public, plan)
+    change = pending(baseline, staged, outputs)
     if a.action == "verify":
         deadline = time.monotonic() + 600
         while change:

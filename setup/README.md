@@ -48,6 +48,14 @@ The [Fedora workflow](https://github.com/TheGreenCedar/LinuxRelease/actions/work
 3. **Inspect.** Supply the build ID to `inspect`. It waits for the Fedora rebuild, compares source file digests, checks the pinned signatures on every output, verifies the repository change and tests install, upgrade when a prior version exists, and removal. Review the signed RPM hashes and desktop metadata in `fedora-check`. Record the printed inspection hash for promotion.
 4. **Promote.** With the separate promotion grant, select `promote` for that build. A credential-free runner repeats inspection. The writer checks the exact signed results and refuses unrelated pending changes before requesting regeneration. The next job installs from the public repository in a fresh Fedora container. Retry `verify` directly if only public verification needs to run again.
 
+### Testing two builds before publication
+
+Inspect the first build and retain its complete `inspect.json`. To stage a second build against that exact set, add a `staging` entry to `policy/copr.json` alongside the fingerprint. Use the second source RPM’s `package`, `version` (including `.fc45`) and `sha256`, plus the first receipt as `inspection`. Approve only the second submission. The workflow checks the first build and staged RPM hashes before uploading and during inspection. Remove the grant after submission.
+
+This allowance cannot authorize promotion. COPR regenerates a whole project at once, so single-build promotion will refuse the combined change. Keep both builds staged until every build has passed inspection and the owner has approved the complete set for publication.
+
+### Credential isolation
+
 Only the setup, submit and promote operations receive the environment credential. A failed or divergent build requires investigation. Never regenerate around an unexplained pending package. A successful DNF transaction leaves graphical software-center discovery and real desktop behavior to be tested separately.
 
 ## BatCave APT
