@@ -1,0 +1,29 @@
+{
+  "app": "speakerdesk",
+  "artifacts": {
+    "fedora": {
+      "bytes": 274000875,
+      "id": 17564925248,
+      "sha256": "62593fbaa186ce4e124e542200e38a7b301deee234c109f6a4ff2f0f9a0798ef"
+    }
+  },
+  "attempt": 1,
+  "branch": "main",
+  "event": "workflow_dispatch",
+  "files": {
+    "speakerdesk-0.8.3-6.fc45.src.rpm": {
+      "bytes": 170541332,
+      "sha256": "5f84ffcbcf3f1c6158e764d31f44baf30c03ce76f2fd1b1ef88c73c902796799"
+    },
+    "speakerdesk-0.8.3-6.fc45.x86_64.rpm": {
+      "bytes": 103458488,
+      "sha256": "f9a7aeda84071c72fedcdadcba2591e0bbe64d919890a39d23d49147ec17932c"
+    }
+  },
+  "public_ready": false,
+  "repository": "TheGreenCedar/Speakerdesk",
+  "run": 51091225102,
+  "schema": 1,
+  "source": "a9f0d73e843ecf82e9b59944d6b1da04d4967cd8",
+  "version": "0.8.3-6"
+}
