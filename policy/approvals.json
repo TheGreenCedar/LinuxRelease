@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "app": "batcave",
+    "version": "0.2.3-3",
+    "destination": "copr-promote",
+    "record_sha256": "34c81e49f0e834775f0f4b69b41b84e8e2da94dccf768c2b9c2fd07d615223a2",
+    "qa": "https://github.com/TheGreenCedar/BatCave/actions/runs/51093233667",
+    "build_id": 11590872,
+    "inspection_sha256": "03adb5c4920e059aba8b3522ec8e7cf464e7e145ff1c26ec9496ef37bea13244"
+  }
+]
