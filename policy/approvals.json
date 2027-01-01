@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "app": "batcave",
+    "version": "0.3.0-2",
+    "destination": "apt",
+    "record_sha256": "9ded96f57fb662f1c6ecd2fd6301359ed84e9048fc53744ccccc2d22c361480c",
+    "qa": "https://github.com/TheGreenCedar/BatCave/actions/runs/53101760739"
+  }
+]
