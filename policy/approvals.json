@@ -2,7 +2,7 @@
   {
     "app": "batcave",
     "version": "0.3.0-1",
-    "destination": "copr-submit",
+    "destination": "apt",
     "record_sha256": "9e2190fd228619386315c66e65ac035f750048eb9f3a6df6c550c8bd57dbfb96",
     "qa": "https://github.com/TheGreenCedar/BatCave/actions/runs/53096457992"
   }
